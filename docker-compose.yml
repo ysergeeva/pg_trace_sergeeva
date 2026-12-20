@@ -1,0 +1,78 @@
+services:
+  target-db:
+    image: postgres:16-alpine
+    container_name: pgtrace-target-db
+    environment:
+      POSTGRES_DB: ecommerce_target
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    volumes:
+      - ./pg_config/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ./sql/init_demo_workload.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - pg_target_logs:/var/lib/postgresql/data/log
+    command: ["postgres", "-c", "config_file=/etc/postgresql/postgresql.conf"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ecommerce_target"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  metadata-db:
+    image: postgres:16-alpine
+    container_name: pgtrace-metadata-db
+    environment:
+      POSTGRES_DB: pgtrace_meta
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    volumes:
+      - ./sql/init_metadata.sql:/docker-entrypoint-initdb.d/01_init.sql:ro
+      - pg_meta_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d pgtrace_meta"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  pgtrace-app:
+    build: .
+    container_name: pgtrace-app
+    ports:
+      - "8080:8080"
+    environment:
+      PGTRACE_META_HOST: metadata-db
+      PGTRACE_META_PORT: "5432"
+      PGTRACE_META_DB: pgtrace_meta
+      PGTRACE_META_USER: postgres
+      PGTRACE_META_PASSWORD: postgres
+      PGTRACE_DEFAULT_TARGET_HOST: target-db
+      PGTRACE_DEFAULT_TARGET_PORT: "5432"
+      PGTRACE_DEFAULT_TARGET_DB: ecommerce_target
+      PGTRACE_DEFAULT_TARGET_USER: postgres
+      PGTRACE_DEFAULT_TARGET_PASSWORD: postgres
+      PGTRACE_DEFAULT_LOG_PATH: /var/log/target_pg/postgresql.log
+      PGTRACE_ENCRYPT_KEY: pgtrace-coursework-secret-key-2026
+    volumes:
+      - pg_target_logs:/var/log/target_pg:ro
+    depends_on:
+      target-db:
+        condition: service_healthy
+      metadata-db:
+        condition: service_healthy
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: pgtrace-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    depends_on:
+      - pgtrace-app
+
+volumes:
+  pg_target_logs:
+  pg_meta_data:

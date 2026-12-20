@@ -1,0 +1,9 @@
+flask>=3.1.0
+pydantic>=2.10.0
+pydantic-settings>=2.6.0
+cryptography>=42.0.0
+sqlparse>=0.5.0
+psycopg[binary]>=3.2.0
+gunicorn>=22.0.0
+pytest>=8.3.0
+httpx>=0.28.0

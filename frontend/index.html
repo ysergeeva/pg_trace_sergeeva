@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PgTrace — Профилирование и трассировка PostgreSQL</title>
+  <link rel="stylesheet" href="/css/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-badge">PG</div>
+        <div>
+          <div class="brand-title">PgTrace</div>
+          <div class="brand-sub">auto_explain &amp; pg_stat_statements</div>
+        </div>
+      </div>
+
+      <div class="sidebar-section">
+        <label class="field-label" for="connSelect">Целевая БД</label>
+        <select id="connSelect" class="select-input"></select>
+      </div>
+
+      <nav class="nav-menu">
+        <button class="nav-item active" data-tab="overview">
+          <span class="nav-dot"></span>Обзор системы
+        </button>
+        <button class="nav-item" data-tab="traces">
+          <span class="nav-dot"></span>Трассировки (auto_explain)
+          <span class="badge" id="navTraceCount">0</span>
+        </button>
+        <button class="nav-item" data-tab="stats">
+          <span class="nav-dot"></span>Профиль (pg_stat_statements)
+        </button>
+        <button class="nav-item" data-tab="recommendations">
+          <span class="nav-dot"></span>Авто-рекомендации
+          <span class="badge badge-warn" id="navRecCount">0</span>
+        </button>
+        <button class="nav-item" data-tab="benchmarks">
+          <span class="nav-dot"></span>Бенчмарки (До / После)
+        </button>
+        <button class="nav-item" data-tab="connections">
+          <span class="nav-dot"></span>Подключения
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <button id="btnDemoWorkload" class="btn btn-primary btn-block">Запустить нагрузку</button>
+        <button id="btnSync" class="btn btn-secondary btn-block">Собрать и проанализировать</button>
+        <div id="syncStatus" class="status-text">Готов к работе</div>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div>
+          <h1 id="pageTitle">Обзор производительности</h1>
+          <div id="pageSubtitle" class="subtitle">Мониторинг медленных запросов PostgreSQL 16 и автоматическая оптимизация</div>
+        </div>
+        <div class="topbar-actions">
+          <span class="pill pill-green" id="dbHealthPill">Connected</span>
+        </div>
+      </header>
+
+      <section id="tab-overview" class="tab-panel active"></section>
+      <section id="tab-traces" class="tab-panel"></section>
+      <section id="tab-stats" class="tab-panel"></section>
+      <section id="tab-recommendations" class="tab-panel"></section>
+      <section id="tab-benchmarks" class="tab-panel"></section>
+      <section id="tab-connections" class="tab-panel"></section>
+    </main>
+  </div>
+
+  <!-- Modal for new connection -->
+  <div id="connModal" class="modal hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>Новое подключение PostgreSQL</h3>
+        <button class="btn-icon" id="closeModalBtn">✕</button>
+      </div>
+      <form id="newConnForm" class="form-grid">
+        <div>
+          <label class="field-label">Connection ID *</label>
+          <input name="conn_id" class="text-input" placeholder="prod_replica_1" required />
+        </div>
+        <div>
+          <label class="field-label">Название *</label>
+          <input name="name" class="text-input" placeholder="Production Replica" required />
+        </div>
+        <div>
+          <label class="field-label">Host *</label>
+          <input name="host" class="text-input" value="127.0.0.1" required />
+        </div>
+        <div>
+          <label class="field-label">Port *</label>
+          <input name="port" type="number" class="text-input" value="5432" required />
+        </div>
+        <div>
+          <label class="field-label">Database *</label>
+          <input name="database_name" class="text-input" placeholder="app_db" required />
+        </div>
+        <div>
+          <label class="field-label">Username *</label>
+          <input name="username" class="text-input" value="postgres" required />
+        </div>
+        <div>
+          <label class="field-label">Password</label>
+          <input name="password" type="password" class="text-input" />
+        </div>
+        <div>
+          <label class="field-label">Путь к логу auto_explain</label>
+          <input name="log_path" class="text-input" placeholder="/var/log/postgresql/postgresql.log" />
+        </div>
+        <div class="modal-actions">
+          <button type="button" class="btn btn-secondary" id="cancelModalBtn">Отмена</button>
+          <button type="submit" class="btn btn-primary">Создать</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/js/app.js"></script>
+</body>
+</html>
