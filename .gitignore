@@ -3,5 +3,10 @@ __pycache__/
 *.pyc
 .pytest_cache/
 *.log
+*.mov
 .DS_Store
 ~$*.docx
+.env
+.env.*
+!.env.example
+.pgtrace_local.key

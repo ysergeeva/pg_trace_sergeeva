@@ -1,11 +1,18 @@
--- Metadata database schema for PgTrace
+-- ============================================================================
+-- Схема базы данных метаданных PgTrace (pgtrace_meta, PostgreSQL 16)
+-- Хранит профили подключений, снимки pg_stat_statements, трассировки
+-- auto_explain, декомпозированные узлы планов, рекомендации и историю замеров.
+-- ============================================================================
 
+-- 1. Подключения к наблюдаемым базам данных.
+--    Пароли никогда не хранятся в открытом виде: поле password_enc содержит
+--    симметричный токен Fernet (AES-128-CBC + HMAC-SHA256) и не отдается в UI.
 CREATE TABLE IF NOT EXISTS connections (
     id SERIAL PRIMARY KEY,
     conn_id VARCHAR(128) NOT NULL UNIQUE,
     name VARCHAR(255) NOT NULL,
     host VARCHAR(255) NOT NULL,
-    port INTEGER NOT NULL DEFAULT 5432,
+    port INTEGER NOT NULL DEFAULT 5432 CHECK (port BETWEEN 1 AND 65535),
     database_name VARCHAR(255) NOT NULL,
     username VARCHAR(255) NOT NULL,
     password_enc TEXT NOT NULL DEFAULT '',
@@ -14,6 +21,12 @@ CREATE TABLE IF NOT EXISTS connections (
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
 
+COMMENT ON TABLE connections IS 'Профили наблюдаемых БД с зашифрованными учетными данными (Fernet)';
+COMMENT ON COLUMN connections.password_enc IS 'Зашифрованный пароль подключения (симметричное шифрование Fernet)';
+
+-- 2. Нормализованные шаблоны SQL-запросов из pg_stat_statements.
+--    Связываются с логами auto_explain через 32-символьный fingerprint_hash (SHA-256).
+--    ON DELETE CASCADE удаляет шаблоны при удалении профиля подключения.
 CREATE TABLE IF NOT EXISTS query_templates (
     id SERIAL PRIMARY KEY,
     connection_id INTEGER NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
@@ -28,6 +41,9 @@ CREATE TABLE IF NOT EXISTS query_templates (
 CREATE INDEX IF NOT EXISTS idx_query_templates_conn_hash
     ON query_templates(connection_id, fingerprint_hash);
 
+-- 3. Периодические снимки статистики pg_stat_statements.
+--    Поля delta_calls и delta_exec_time_ms фиксируют прирост между соседними опросами,
+--    что позволяет отслеживать деградацию нагрузки на конкретном интервале времени.
 CREATE TABLE IF NOT EXISTS stat_snapshots (
     id BIGSERIAL PRIMARY KEY,
     connection_id INTEGER NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
@@ -51,6 +67,9 @@ CREATE INDEX IF NOT EXISTS idx_stat_snapshots_conn_time
 CREATE INDEX IF NOT EXISTS idx_stat_snapshots_template
     ON stat_snapshots(query_template_id, captured_at DESC);
 
+-- 4. Перехваченные планы выполнения медленных запросов из журналов auto_explain.
+--    Ограничение UNIQUE по trace_hash (SHA-256) предотвращает дублирование записей
+--    при повторном чтении хвоста файла postgresql.log.
 CREATE TABLE IF NOT EXISTS explain_traces (
     id BIGSERIAL PRIMARY KEY,
     connection_id INTEGER NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
@@ -75,6 +94,8 @@ CREATE INDEX IF NOT EXISTS idx_explain_traces_conn_dur
 CREATE INDEX IF NOT EXISTS idx_explain_traces_captured
     ON explain_traces(captured_at DESC);
 
+-- 5. Плоская иерархия операторов плана с рассчитанным собственным временем узла
+--    (exclusive_time_ms = Actual Total Time * Loops - сумма дочерних узлов).
 CREATE TABLE IF NOT EXISTS plan_nodes (
     id BIGSERIAL PRIMARY KEY,
     trace_id BIGINT NOT NULL REFERENCES explain_traces(id) ON DELETE CASCADE,
@@ -103,6 +124,8 @@ CREATE TABLE IF NOT EXISTS plan_nodes (
 CREATE INDEX IF NOT EXISTS idx_plan_nodes_trace
     ON plan_nodes(trace_id, node_index);
 
+-- 6. Сформированные рекомендации по индексации и параметрам планировщика.
+--    Поле dedup_key (UNIQUE) сохраняет статус APPLIED/DISMISSED между прогонами.
 CREATE TABLE IF NOT EXISTS recommendations (
     id BIGSERIAL PRIMARY KEY,
     connection_id INTEGER NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
@@ -125,6 +148,7 @@ CREATE TABLE IF NOT EXISTS recommendations (
 CREATE INDEX IF NOT EXISTS idx_recommendations_conn_status
     ON recommendations(connection_id, status, severity);
 
+-- 7. Журнал экспериментальной верификации (До / После применения индекса).
 CREATE TABLE IF NOT EXISTS benchmark_runs (
     id BIGSERIAL PRIMARY KEY,
     connection_id INTEGER NOT NULL REFERENCES connections(id) ON DELETE CASCADE,
@@ -138,3 +162,9 @@ CREATE TABLE IF NOT EXISTS benchmark_runs (
     applied_sql TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT NOW()
 );
+
+-- Принцип наименьших привилегий: отзываем права по умолчанию у роли PUBLIC
+-- и выдаем доступ только владельцу схемы / рабочей роли приложения.
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO CURRENT_USER;
+REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC;

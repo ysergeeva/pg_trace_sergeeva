@@ -1,16 +1,51 @@
 #!/usr/bin/env bash
+# Скрипт безопасного локального запуска PgTrace (PostgreSQL 16 + Flask) на macOS.
+# При первичной инициализации создается локальный файл .env (права 0600) со случайно
+# сгенерированными стойкими паролями и ключом шифрования Fernet, а аутентификация
+# PostgreSQL настраивается по стандарту scram-sha-256 (без режима trust).
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PG_BIN="/Applications/Postgres.app/Contents/Versions/latest/bin"
 PGDATA="$ROOT_DIR/.pgdata_local"
+ENV_FILE="$ROOT_DIR/.env"
+
+if [ ! -f "$ENV_FILE" ]; then
+  GEN_META_PW="$(python3 -c 'import secrets; print(secrets.token_urlsafe(20))')"
+  GEN_TARGET_PW="$(python3 -c 'import secrets; print(secrets.token_urlsafe(20))')"
+  GEN_ENC_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+  umask 077
+  cat > "$ENV_FILE" << EOF
+PGTRACE_META_HOST=127.0.0.1
+PGTRACE_META_PORT=55432
+PGTRACE_META_DB=pgtrace_meta
+PGTRACE_META_USER=pgtrace_meta_user
+PGTRACE_META_PASSWORD=$GEN_META_PW
+PGTRACE_DEFAULT_TARGET_HOST=127.0.0.1
+PGTRACE_DEFAULT_TARGET_PORT=55432
+PGTRACE_DEFAULT_TARGET_DB=ecommerce_target
+PGTRACE_DEFAULT_TARGET_USER=pgtrace_target_user
+PGTRACE_DEFAULT_TARGET_PASSWORD=$GEN_TARGET_PW
+PGTRACE_ENCRYPT_KEY=$GEN_ENC_KEY
+EOF
+fi
+
+set -a
+# shellcheck source=/dev/null
+source "$ENV_FILE"
+set +a
 
 if [ ! -d "$PGDATA" ]; then
-  echo "Initializing local PostgreSQL 16 cluster..."
-  "$PG_BIN/initdb" -D "$PGDATA" -U postgres --auth=trust --encoding=UTF8 --locale=C
+  echo "Initializing local PostgreSQL 16 cluster with scram-sha-256..."
+  PW_TMP="$(mktemp)"
+  chmod 600 "$PW_TMP"
+  printf '%s\n' "$PGTRACE_META_PASSWORD" > "$PW_TMP"
+  "$PG_BIN/initdb" -D "$PGDATA" -U "$PGTRACE_META_USER" --auth=scram-sha-256 --pwfile="$PW_TMP" --encoding=UTF8 --locale=C
+  rm -f "$PW_TMP"
   cat >> "$PGDATA/postgresql.conf" << 'EOF'
 port = 55432
 listen_addresses = '127.0.0.1'
+password_encryption = scram-sha-256
 shared_buffers = 256MB
 work_mem = 4MB
 shared_preload_libraries = 'pg_stat_statements,auto_explain'
@@ -30,10 +65,12 @@ log_line_prefix = '%m [%p] %q%u@%d '
 log_timezone = 'UTC'
 EOF
   "$PG_BIN/pg_ctl" -D "$PGDATA" -l "$PGDATA/startup.log" start
-  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U postgres -c "CREATE DATABASE pgtrace_meta;"
-  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U postgres -c "CREATE DATABASE ecommerce_target;"
-  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U postgres -d pgtrace_meta -f "$ROOT_DIR/sql/init_metadata.sql"
-  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U postgres -d ecommerce_target -f "$ROOT_DIR/sql/init_demo_workload.sql"
+  export PGPASSWORD="$PGTRACE_META_PASSWORD"
+  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d postgres -v target_user="$PGTRACE_DEFAULT_TARGET_USER" -v target_pw="$PGTRACE_DEFAULT_TARGET_PASSWORD" -c "CREATE ROLE :target_user WITH LOGIN PASSWORD :'target_pw';"
+  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d postgres -c "CREATE DATABASE pgtrace_meta;"
+  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d postgres -c "CREATE DATABASE ecommerce_target OWNER $PGTRACE_DEFAULT_TARGET_USER;"
+  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d pgtrace_meta -f "$ROOT_DIR/sql/init_metadata.sql"
+  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d ecommerce_target -f "$ROOT_DIR/sql/init_demo_workload.sql"
 elif ! "$PG_BIN/pg_ctl" -D "$PGDATA" status >/dev/null 2>&1; then
   "$PG_BIN/pg_ctl" -D "$PGDATA" -l "$PGDATA/startup.log" start
 fi

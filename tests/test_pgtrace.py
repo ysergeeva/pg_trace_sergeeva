@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from backend.analyzer.rules import (
     analyze_explain_trace,
     analyze_pg_stat_statements,
@@ -68,11 +70,15 @@ SAMPLE_LOG = """
 
 
 def test_credential_cipher_roundtrip():
-    cipher = CredentialCipher("super-secret-test-key")
-    token = cipher.encrypt("pg_pass_123!")
-    assert token != "pg_pass_123!"
-    assert cipher.decrypt(token) == "pg_pass_123!"
+    cipher = CredentialCipher("S3cur3#PgTrace_UnitTest_Key_2026!")
+    token = cipher.encrypt("Str0ng#DbPass!987")
+    assert token != "Str0ng#DbPass!987"
+    assert cipher.decrypt(token) == "Str0ng#DbPass!987"
     assert cipher.encrypt("") == ""
+    with pytest.raises(ValueError):
+        cipher.decrypt("not-a-valid-fernet-token")
+    with pytest.raises(ValueError):
+        CredentialCipher("short")
 
 
 def test_sql_normalization_and_fingerprint():

@@ -7,9 +7,11 @@ from cryptography.fernet import Fernet, InvalidToken
 
 
 class CredentialCipher:
-    """Encrypts and decrypts database passwords using Fernet (AES-128-CBC + HMAC)."""
+    """Encrypts and decrypts database passwords using Fernet (AES-128-CBC + HMAC-SHA256)."""
 
     def __init__(self, secret_key: str) -> None:
+        if not secret_key or len(secret_key) < 12:
+            raise ValueError("Encryption secret key must be at least 12 characters long")
         digest = hashlib.sha256(secret_key.encode("utf-8")).digest()
         fernet_key = base64.urlsafe_b64encode(digest)
         self._fernet = Fernet(fernet_key)
@@ -24,5 +26,5 @@ class CredentialCipher:
             return ""
         try:
             return self._fernet.decrypt(token.encode("ascii")).decode("utf-8")
-        except InvalidToken:
-            return token
+        except InvalidToken as exc:
+            raise ValueError("Failed to decrypt stored credential token") from exc
