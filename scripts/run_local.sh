@@ -66,11 +66,15 @@ log_timezone = 'UTC'
 EOF
   "$PG_BIN/pg_ctl" -D "$PGDATA" -l "$PGDATA/startup.log" start
   export PGPASSWORD="$PGTRACE_META_PASSWORD"
-  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d postgres -v target_user="$PGTRACE_DEFAULT_TARGET_USER" -v target_pw="$PGTRACE_DEFAULT_TARGET_PASSWORD" -c "CREATE ROLE :target_user WITH LOGIN PASSWORD :'target_pw';"
-  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d postgres -c "CREATE DATABASE pgtrace_meta;"
-  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d postgres -c "CREATE DATABASE ecommerce_target OWNER $PGTRACE_DEFAULT_TARGET_USER;"
-  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d pgtrace_meta -f "$ROOT_DIR/sql/init_metadata.sql"
-  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d ecommerce_target -f "$ROOT_DIR/sql/init_demo_workload.sql"
+  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d postgres -v ON_ERROR_STOP=1 -v target_user="$PGTRACE_DEFAULT_TARGET_USER" -v target_pw="$PGTRACE_DEFAULT_TARGET_PASSWORD" << 'SQL'
+CREATE ROLE :"target_user" WITH LOGIN PASSWORD :'target_pw';
+CREATE DATABASE pgtrace_meta;
+CREATE DATABASE ecommerce_target OWNER :"target_user";
+\connect ecommerce_target
+CREATE EXTENSION IF NOT EXISTS pg_stat_statements;
+SQL
+  "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_META_USER" -d pgtrace_meta -v ON_ERROR_STOP=1 -f "$ROOT_DIR/sql/init_metadata.sql"
+  PGPASSWORD="$PGTRACE_DEFAULT_TARGET_PASSWORD" "$PG_BIN/psql" -h 127.0.0.1 -p 55432 -U "$PGTRACE_DEFAULT_TARGET_USER" -d ecommerce_target -v ON_ERROR_STOP=1 -f "$ROOT_DIR/sql/init_demo_workload.sql"
 elif ! "$PG_BIN/pg_ctl" -D "$PGDATA" status >/dev/null 2>&1; then
   "$PG_BIN/pg_ctl" -D "$PGDATA" -l "$PGDATA/startup.log" start
 fi
