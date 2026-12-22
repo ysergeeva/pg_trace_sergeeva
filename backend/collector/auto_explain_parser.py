@@ -206,9 +206,15 @@ def parse_auto_explain_log_text(
         if not query_text:
             continue
 
-        # Skip internal PgTrace / DDL introspection queries if any
+        # Skip internal PgTrace, seed, EXPLAIN, and client catalog introspection queries
         lowered = query_text.lower()
-        if "pg_stat_statements" in lowered or "json_agg(row_to_json" in lowered:
+        if (
+            "pg_stat_statements" in lowered
+            or "json_agg(row_to_json" in lowered
+            or "pg_catalog." in lowered
+            or "generate_series(" in lowered
+            or lowered.startswith("explain ")
+        ):
             continue
 
         nodes = flatten_plan_tree(root_plan, total_duration_ms=duration_ms)
